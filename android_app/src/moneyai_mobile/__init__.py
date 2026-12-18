@@ -1,0 +1,1 @@
+"""MoneyAI Android monitoring client."""
