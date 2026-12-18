@@ -22,7 +22,7 @@ jobs:
       - name: Detect project
         id: check
         run: |
-          if ls *.py 1> /dev/null 2>&1 || [ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f buildozer.spec ]; then
+          if ls *.py 1> /dev/null 2>&1 || [ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f buildozer.spec ] || [ -f android_app/buildozer.spec ]; then
             echo "has_python=true" >> $GITHUB_OUTPUT
           else
             echo "has_python=false" >> $GITHUB_OUTPUT
@@ -86,35 +86,47 @@ jobs:
 
       - name: Ensure buildozer.spec exists
         run: |
-          if [ ! -f buildozer.spec ]; then
-            echo "ERROR: buildozer.spec missing. Re-run shipit locally so it generates one."
+          if [ ! -f android_app/buildozer.spec ] || [ ! -f android_app/main.py ]; then
+            echo "ERROR: android_app/buildozer.spec or android_app/main.py is missing."
             exit 1
           fi
-          echo "=== buildozer.spec (head) ==="
-          head -40 buildozer.spec
-          ls -la *.py 2>/dev/null | head -20 || true
+          echo "=== android_app/buildozer.spec (head) ==="
+          head -40 android_app/buildozer.spec
+          ls -la android_app/*.py 2>/dev/null | head -20 || true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Android and Buildozer dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git zip unzip openjdk-17-jdk python3-pip python3-venv \
+            autoconf libtool pkg-config zlib1g-dev libncurses-dev \
+            cmake libffi-dev libssl-dev liblz4-dev libsqlite3-dev \
+            build-essential ccache
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install buildozer==1.5.0 cython==0.29.37
 
       - name: Build APK with Buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
-        id: buildozer
-        with:
-          command: buildozer -v android debug
-          workdir: .
-          buildozer_version: stable
+        working-directory: android_app
+        run: buildozer -v android debug
 
       - name: Show APK outputs
         if: always()
         run: |
-          echo "=== bin/ ==="
-          ls -la bin/ 2>/dev/null || echo "(no bin yet)"
-          find . -name "*.apk" 2>/dev/null || true
+          echo "=== android_app/bin/ ==="
+          ls -la android_app/bin/ 2>/dev/null || echo "(no bin yet)"
+          find android_app -name "*.apk" 2>/dev/null || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: apk
           path: |
-            bin/*.apk
+            android_app/bin/*.apk
           if-no-files-found: warn
 
       - name: Create GitHub Release with APK
@@ -123,7 +135,7 @@ jobs:
         with:
           tag_name: shipit-${{ github.run_number }}
           name: Shipit Build #${{ github.run_number }}
-          files: bin/*.apk
+          files: android_app/bin/*.apk
           generate_release_notes: true
           fail_on_unmatched_files: false
         env:
